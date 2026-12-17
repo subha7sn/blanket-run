@@ -3,12 +3,6 @@ import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL
 
-const shelters = [
-  { id: 1, name: 'Shelter A', temperature: 8, people: 40, without: 30, vulnerable: true, requested: '2026-12-17T09:00' },
-  { id: 2, name: 'Shelter B', temperature: 12, people: 40, without: 10, vulnerable: false, requested: '2026-12-17T08:00' },
-  { id: 3, name: 'Shelter C', temperature: 9, people: 50, without: 20, vulnerable: true, requested: '2026-12-17T10:00' },
-]
-
 function getScore(shelter) {
   let cold = 0
   if (shelter.temperature < 10) cold = 40
@@ -20,23 +14,39 @@ function getScore(shelter) {
   return Math.round(cold + shortage + vulnerable)
 }
 
+async function getJson(url) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Request failed')
+  return response.json()
+}
+
+function post(data) {
+  return fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+}
+
 function App() {
   const [bundles, setBundles] = useState([])
-  const [message, setMessage] = useState('Loading stock...')
+  const [shelters, setShelters] = useState([])
+  const [message, setMessage] = useState('Loading...')
+  const [formMessage, setFormMessage] = useState('')
 
-  function loadBundles() {
-    return fetch(API_URL)
-      .then((response) => {
-        if (!response.ok) throw new Error('Request failed')
-        return response.json()
-      })
-      .then((data) => setBundles(data.sort((a, b) => a.id.localeCompare(b.id))))
+  async function loadData() {
+    const [bundleList, shelterList] = await Promise.all([
+      getJson(API_URL),
+      getJson(`${API_URL}?type=shelters`),
+    ])
+    setBundles(bundleList.sort((a, b) => a.id.localeCompare(b.id)))
+    setShelters(shelterList)
   }
 
   useEffect(() => {
-    loadBundles()
+    loadData()
       .then(() => setMessage(''))
-      .catch(() => setMessage('Could not load stock. Please refresh.'))
+      .catch(() => setMessage('Could not load data. Please refresh.'))
   }, [])
 
   const ranked = shelters
@@ -46,16 +56,36 @@ function App() {
   async function changeStatus(id, status) {
     setMessage('Saving...')
     try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
-      })
+      const response = await post({ id, status })
       const data = await response.json()
-      await loadBundles()
+      await loadData()
       setMessage(response.ok ? '' : data.message)
     } catch {
       setMessage('Could not save. Please try again.')
+    }
+  }
+
+  async function addRequest(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fields = new FormData(form)
+    setFormMessage('Saving...')
+    try {
+      const response = await post({
+        type: 'shelter',
+        name: fields.get('name'),
+        temperature: Number(fields.get('temperature')),
+        people: Number(fields.get('people')),
+        without: Number(fields.get('without')),
+        vulnerable: fields.get('vulnerable') === 'on',
+      })
+      const data = await response.json()
+      if (!response.ok) return setFormMessage(data.message)
+      form.reset()
+      await loadData()
+      setFormMessage('Request added.')
+    } catch {
+      setFormMessage('Something went wrong. Refresh before trying again.')
     }
   }
 
@@ -63,6 +93,17 @@ function App() {
     <main>
       <h1>Blanket Run</h1>
       <p>Warmth where it is needed first.</p>
+
+      <h2>Add a shelter request</h2>
+      <form className="card" onSubmit={addRequest}>
+        <label>Shelter name<input name="name" maxLength="60" required /></label>
+        <label>Tonight’s temperature (°C)<input name="temperature" type="number" min="-30" max="50" step="any" required /></label>
+        <label>Total people<input name="people" type="number" min="1" max="10000" required /></label>
+        <label>People without warm items<input name="without" type="number" min="0" max="10000" required /></label>
+        <label><input name="vulnerable" type="checkbox" /> Children or elderly present</label>
+        <button type="submit">Add request</button>
+        <p role="status">{formMessage}</p>
+      </form>
 
       <h2>Who needs help first (sample data)</h2>
       {ranked.map((shelter, index) => (

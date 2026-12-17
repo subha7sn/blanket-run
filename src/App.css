@@ -18,3 +18,20 @@ main {
   padding: 0 16px;
   margin-bottom: 12px;
 }
+
+form.card {
+  padding: 16px;
+}
+
+label {
+  display: block;
+  margin-bottom: 12px;
+}
+
+label input:not([type='checkbox']) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  margin-top: 4px;
+}
