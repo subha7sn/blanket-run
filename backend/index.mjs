@@ -17,9 +17,42 @@ function reply(statusCode, data) {
   }
 }
 
+async function getTonightLow(city) {
+  const search = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`,
+    { signal: AbortSignal.timeout(4000) }
+  )
+  if (!search.ok) throw new Error('City search failed')
+  const place = (await search.json()).results?.[0]
+  if (!place) return null
+
+  const forecast = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&daily=temperature_2m_min&timezone=auto&forecast_days=2`,
+    { signal: AbortSignal.timeout(4000) }
+  )
+  if (!forecast.ok) throw new Error('Forecast failed')
+  const data = await forecast.json()
+
+  // index 1 is tomorrow's low, which usually falls in the coming night
+  return { temperature: data.daily.temperature_2m_min[1], city: `${place.name}, ${place.country}` }
+}
+
 async function addShelter(body) {
   const name = typeof body.name === 'string' ? body.name.trim() : ''
-  const { temperature, people, without, vulnerable } = body
+  const { people, without, vulnerable } = body
+  let { temperature } = body
+  let city = typeof body.city === 'string' ? body.city.trim().slice(0, 60) : ''
+
+  if (city) {
+    try {
+      const found = await getTonightLow(city)
+      if (!found) return reply(400, { message: 'City not found' })
+      temperature = found.temperature
+      city = found.city
+    } catch {
+      return reply(502, { message: 'Weather service unavailable. Try again.' })
+    }
+  }
 
   const valid =
     name.length > 0 && name.length <= 60 &&
@@ -33,6 +66,7 @@ async function addShelter(body) {
   const shelter = {
     id: randomUUID(),
     name,
+    city,
     temperature,
     people,
     without,

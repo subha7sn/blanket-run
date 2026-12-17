@@ -69,12 +69,12 @@ function App() {
     event.preventDefault()
     const form = event.currentTarget
     const fields = new FormData(form)
-    setFormMessage('Saving...')
+    setFormMessage('Checking the forecast...')
     try {
       const response = await post({
         type: 'shelter',
         name: fields.get('name'),
-        temperature: Number(fields.get('temperature')),
+        city: fields.get('city'),
         people: Number(fields.get('people')),
         without: Number(fields.get('without')),
         vulnerable: fields.get('vulnerable') === 'on',
@@ -83,7 +83,7 @@ function App() {
       if (!response.ok) return setFormMessage(data.message)
       form.reset()
       await loadData()
-      setFormMessage('Request added.')
+      setFormMessage(`Request added. Forecast low in ${data.city}: ${data.temperature}°C`)
     } catch {
       setFormMessage('Something went wrong. Refresh before trying again.')
     }
@@ -97,7 +97,7 @@ function App() {
       <h2>Add a shelter request</h2>
       <form className="card" onSubmit={addRequest}>
         <label>Shelter name<input name="name" maxLength="60" required /></label>
-        <label>Tonight’s temperature (°C)<input name="temperature" type="number" min="-30" max="50" step="any" required /></label>
+        <label>City<input name="city" maxLength="60" required /></label>
         <label>Total people<input name="people" type="number" min="1" max="10000" required /></label>
         <label>People without warm items<input name="without" type="number" min="0" max="10000" required /></label>
         <label><input name="vulnerable" type="checkbox" /> Children or elderly present</label>
@@ -110,6 +110,7 @@ function App() {
         <div className="card" key={shelter.id}>
           <h3>{index + 1}. {shelter.name}: score {shelter.score}</h3>
           <p>
+            {shelter.city ? `${shelter.city}. ` : ''}
             {shelter.temperature}°C, {shelter.without} of {shelter.people} people
             need warm items
             {shelter.vulnerable ? ', children or elderly present' : ''}
@@ -132,6 +133,8 @@ function App() {
           )}
         </div>
       ))}
+
+      <p><a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a></p>
     </main>
   )
 }
