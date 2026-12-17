@@ -1,11 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 
-const startingBundles = [
-  { id: 1, item: 'Blankets', quantity: 40, place: 'Collection Point A', status: 'available' },
-  { id: 2, item: 'Jackets', quantity: 30, place: 'Collection Point B', status: 'available' },
-  { id: 3, item: 'Blankets', quantity: 25, place: 'Collection Point C', status: 'available' },
-]
+const API_URL = import.meta.env.VITE_API_URL
 
 const shelters = [
   { id: 1, name: 'Shelter A', temperature: 8, people: 40, without: 30, vulnerable: true, requested: '2026-12-17T09:00' },
@@ -25,14 +21,42 @@ function getScore(shelter) {
 }
 
 function App() {
-  const [bundles, setBundles] = useState(startingBundles)
+  const [bundles, setBundles] = useState([])
+  const [message, setMessage] = useState('Loading stock...')
+
+  function loadBundles() {
+    return fetch(API_URL)
+      .then((response) => {
+        if (!response.ok) throw new Error('Request failed')
+        return response.json()
+      })
+      .then((data) => setBundles(data.sort((a, b) => a.id.localeCompare(b.id))))
+  }
+
+  useEffect(() => {
+    loadBundles()
+      .then(() => setMessage(''))
+      .catch(() => setMessage('Could not load stock. Please refresh.'))
+  }, [])
 
   const ranked = shelters
     .map((shelter) => ({ ...shelter, score: getScore(shelter) }))
     .sort((a, b) => b.score - a.score || a.requested.localeCompare(b.requested))
 
-  function changeStatus(id, status) {
-    setBundles(bundles.map((b) => (b.id === id ? { ...b, status } : b)))
+  async function changeStatus(id, status) {
+    setMessage('Saving...')
+    try {
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status }),
+      })
+      const data = await response.json()
+      await loadBundles()
+      setMessage(response.ok ? '' : data.message)
+    } catch {
+      setMessage('Could not save. Please try again.')
+    }
   }
 
   return (
@@ -52,7 +76,8 @@ function App() {
         </div>
       ))}
 
-      <h2>Pickups (sample data)</h2>
+      <h2>Live pickups from AWS</h2>
+      <p role="status">{message}</p>
       {bundles.map((bundle) => (
         <div className="card" key={bundle.id}>
           <h3>{bundle.quantity} {bundle.item}</h3>
