@@ -6,8 +6,10 @@ const db = DynamoDBDocumentClient.from(new DynamoDBClient({}))
 const BUNDLES = 'BlanketRunBundles'
 const SHELTERS = 'BlanketRunShelters'
 
-// which status a bundle must have before it can change
-const requiredStatus = { claimed: 'available', delivered: 'claimed' }
+// How long a volunteer keeps a claim. 2 minutes makes the demo easy to show.
+const CLAIM_SECONDS = 120
+
+const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 function reply(statusCode, data) {
   return {
@@ -78,35 +80,88 @@ async function addShelter(body) {
 }
 
 async function updateBundle({ id, status }) {
-  if (typeof id !== 'string' || !Object.hasOwn(requiredStatus, status)) {
+  if (typeof id !== 'string' || (status !== 'claimed' && status !== 'delivered')) {
     return reply(400, { message: 'Invalid request' })
   }
+
+  const now = nowSeconds()
+  const claiming = status === 'claimed'
 
   try {
     const result = await db.send(new UpdateCommand({
       TableName: BUNDLES,
       Key: { id },
-      UpdateExpression: 'SET #s = :next',
-      ConditionExpression: '#s = :required',
+      UpdateExpression: claiming
+        ? 'SET #s = :claimed, claimExpiresAt = :expires'
+        : 'SET #s = :delivered REMOVE claimExpiresAt',
+      // A bundle can be claimed if it is available, or if the last claim ran out.
+      // It can be delivered only while the claim is still valid.
+      ConditionExpression: claiming
+        ? '#s = :available OR (#s = :claimed AND claimExpiresAt < :now)'
+        : '#s = :claimed AND claimExpiresAt >= :now',
       ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: { ':next': status, ':required': requiredStatus[status] },
+      ExpressionAttributeValues: claiming
+        ? { ':claimed': 'claimed', ':available': 'available', ':expires': now + CLAIM_SECONDS, ':now': now }
+        : { ':delivered': 'delivered', ':claimed': 'claimed', ':now': now },
       ReturnValues: 'ALL_NEW',
     }))
     return reply(200, result.Attributes)
   } catch (error) {
     if (error.name === 'ConditionalCheckFailedException') {
-      return reply(409, { message: 'Someone else already updated this bundle' })
+      return reply(409, { message: 'Someone else already updated this bundle, or the claim expired' })
     }
     throw error
   }
 }
 
+// Runs on a schedule: puts bundles with expired claims back to "available".
+async function releaseExpired() {
+  const now = nowSeconds()
+  const result = await db.send(new ScanCommand({
+    TableName: BUNDLES,
+    FilterExpression: '#s = :claimed AND claimExpiresAt < :now',
+    ExpressionAttributeNames: { '#s': 'status' },
+    ExpressionAttributeValues: { ':claimed': 'claimed', ':now': now },
+  }))
+
+  let released = 0
+  for (const item of result.Items) {
+    try {
+      await db.send(new UpdateCommand({
+        TableName: BUNDLES,
+        Key: { id: item.id },
+        UpdateExpression: 'SET #s = :available REMOVE claimExpiresAt',
+        ConditionExpression: '#s = :claimed AND claimExpiresAt < :now',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: { ':available': 'available', ':claimed': 'claimed', ':now': now },
+      }))
+      released++
+    } catch (error) {
+      if (error.name !== 'ConditionalCheckFailedException') throw error
+    }
+  }
+  return { released }
+}
+
 export const handler = async (event) => {
+  // Scheduled sweep (not a web request)
+  if (event.source === 'blanket-run.sweep') return releaseExpired()
+
   if (event.requestContext?.http?.method !== 'POST') {
     const wantsShelters = event.queryStringParameters?.type === 'shelters'
     const TableName = wantsShelters ? SHELTERS : BUNDLES
     const result = await db.send(new ScanCommand({ TableName }))
-    return reply(200, result.Items)
+
+    // Show an expired claim as available straight away
+    const now = nowSeconds()
+    const items = wantsShelters
+      ? result.Items
+      : result.Items.map((item) =>
+          item.status === 'claimed' && item.claimExpiresAt < now
+            ? { ...item, status: 'available' }
+            : item
+        )
+    return reply(200, items)
   }
 
   let body
