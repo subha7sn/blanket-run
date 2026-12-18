@@ -14,6 +14,30 @@ function getScore(shelter) {
   return Math.round(cold + shortage + vulnerable)
 }
 
+// Goes through shelters from highest score to lowest and hands out
+// whatever stock is still available. Each item covers one person.
+function makePlan(rankedShelters, bundles) {
+  const stock = bundles
+    .filter((bundle) => bundle.status === 'available')
+    .map((bundle) => ({ ...bundle, left: bundle.quantity }))
+
+  return rankedShelters.map((shelter) => {
+    let needed = shelter.without
+    const gives = []
+
+    for (const bundle of stock) {
+      if (needed <= 0) break
+      if (bundle.left <= 0) continue
+      const take = Math.min(needed, bundle.left)
+      bundle.left -= take
+      needed -= take
+      gives.push({ count: take, item: bundle.item, place: bundle.place })
+    }
+
+    return { shelter, gives, stillShort: needed }
+  })
+}
+
 async function getJson(url) {
   const response = await fetch(url)
   if (!response.ok) throw new Error('Request failed')
@@ -52,6 +76,8 @@ function App() {
   const ranked = shelters
     .map((shelter) => ({ ...shelter, score: getScore(shelter) }))
     .sort((a, b) => b.score - a.score || a.requested.localeCompare(b.requested))
+
+  const plan = makePlan(ranked, bundles)
 
   async function changeStatus(id, status) {
     setMessage('Saving...')
@@ -105,7 +131,7 @@ function App() {
         <p role="status">{formMessage}</p>
       </form>
 
-      <h2>Who needs help first (sample data)</h2>
+      <h2>Who needs help first</h2>
       {ranked.map((shelter, index) => (
         <div className="card" key={shelter.id}>
           <h3>{index + 1}. {shelter.name}: score {shelter.score}</h3>
@@ -115,6 +141,25 @@ function App() {
             need warm items
             {shelter.vulnerable ? ', children or elderly present' : ''}
           </p>
+        </div>
+      ))}
+
+      <h2>Suggested delivery plan</h2>
+      <p>Available stock matched to the most urgent shelters first. A coordinator checks it, and volunteers claim the pickups below.</p>
+      {plan.map(({ shelter, gives, stillShort }) => (
+        <div className="card" key={shelter.id}>
+          <h3>{shelter.name}</h3>
+          {gives.map((give) => (
+            <p key={give.place + give.item}>
+              Send {give.count} {give.item} from {give.place}
+            </p>
+          ))}
+          {stillShort > 0 && (
+            <p>
+              {gives.length === 0 ? 'No stock left.' : 'Still short by'}{' '}
+              {gives.length === 0 ? `Needs ${stillShort}.` : `${stillShort}.`}
+            </p>
+          )}
         </div>
       ))}
 
