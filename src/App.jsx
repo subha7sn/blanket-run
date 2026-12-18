@@ -134,7 +134,10 @@ function App() {
       <h2>Who needs help first</h2>
       {ranked.map((shelter, index) => (
         <div className="card" key={shelter.id}>
-          <h3>{index + 1}. {shelter.name}: score {shelter.score}</h3>
+          <h3>
+            {index + 1}. {shelter.name}{' '}
+            <span className="badge score">Urgency {shelter.score}</span>
+          </h3>
           <p>
             {shelter.city ? `${shelter.city}. ` : ''}
             {shelter.temperature}°C, {shelter.without} of {shelter.people} people
@@ -167,8 +170,11 @@ function App() {
       <p role="status">{message}</p>
       {bundles.map((bundle) => (
         <div className="card" key={bundle.id}>
-          <h3>{bundle.quantity} {bundle.item}</h3>
-          <p>{bundle.place}. Status: {bundle.status}</p>
+          <h3>
+            {bundle.quantity} {bundle.item}{' '}
+            <span className={`badge status-${bundle.status}`}>{bundle.status}</span>
+          </h3>
+          <p>{bundle.place}</p>
 
           {bundle.status === 'available' && (
             <p><button onClick={() => changeStatus(bundle.id, 'claimed')}>Claim pickup</button></p>
