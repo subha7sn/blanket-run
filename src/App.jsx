@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL
+const CRITICAL_SCORE = 75
 
 function getScore(shelter) {
   let cold = 0
@@ -79,6 +80,13 @@ function App() {
 
   const plan = makePlan(ranked, bundles)
 
+  const peopleWithout = shelters.reduce((sum, s) => sum + s.without, 0)
+  const itemsAvailable = bundles
+    .filter((b) => b.status === 'available')
+    .reduce((sum, b) => sum + b.quantity, 0)
+  const criticalCount = ranked.filter((s) => s.score >= CRITICAL_SCORE).length
+  const deliveredCount = bundles.filter((b) => b.status === 'delivered').length
+
   async function changeStatus(id, status) {
     setMessage('Saving...')
     try {
@@ -120,6 +128,26 @@ function App() {
       <h1>Blanket Run</h1>
       <p>Warmth where it is needed first.</p>
 
+      <div className="stats">
+        <div className="stat">
+          <strong>{peopleWithout}</strong>
+          <span>people without warm items</span>
+        </div>
+        <div className="stat">
+          <strong>{itemsAvailable}</strong>
+          <span>items available</span>
+        </div>
+        <div className="stat">
+          <strong>{criticalCount}</strong>
+          <span>critical shelters</span>
+        </div>
+        <div className="stat">
+          <strong>{deliveredCount}</strong>
+          <span>bundles delivered</span>
+        </div>
+      </div>
+      <p className="note">Figures come from the sample data stored in this demo.</p>
+
       <h2>Add a shelter request</h2>
       <form className="card" onSubmit={addRequest}>
         <label>Shelter name<input name="name" maxLength="60" required /></label>
@@ -138,6 +166,12 @@ function App() {
             {index + 1}. {shelter.name}{' '}
             <span className="badge score">Urgency {shelter.score}</span>
           </h3>
+          <div className="bar" aria-hidden="true">
+            <span
+              className={shelter.score >= CRITICAL_SCORE ? 'critical' : ''}
+              style={{ width: `${shelter.score}%` }}
+            />
+          </div>
           <p>
             {shelter.city ? `${shelter.city}. ` : ''}
             {shelter.temperature}°C, {shelter.without} of {shelter.people} people
